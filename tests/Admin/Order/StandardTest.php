@@ -78,6 +78,36 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testInheritedParentOrders()
+	{
+		$manager = \Aimeos\MShop::create( $this->context, 'order' );
+		$product = $manager->createProduct()->setProductCode( 'CNC' )->setQuantity( 1 );
+		$order = $manager->save( $manager->create()->off()->addProduct( $product ) );
+
+		try
+		{
+			$this->setChildLocale();
+
+			$body = json_encode( ['query' => 'query { getOrder(id: "' . $order->getId() . '") { id } }'] );
+			$response = \Aimeos\Admin\Graphql::execute( $this->context, new \Nyholm\Psr7\ServerRequest( 'POST', 'localhost', [], $body ) );
+			$result = json_decode( (string) $response->getBody(), true );
+
+			$this->assertNull( $result['data']['getOrder'] ?? null );
+			$this->assertNotEmpty( $result['errors'] ?? [] );
+
+			$body = json_encode( ['query' => 'query { searchOrders(filter: "{\\"==\\":{\\"order.id\\":\\"' . $order->getId() . '\\"}}") { items { id } total } }'] );
+			$response = \Aimeos\Admin\Graphql::execute( $this->context, new \Nyholm\Psr7\ServerRequest( 'POST', 'localhost', [], $body ) );
+			$result = json_decode( (string) $response->getBody(), true );
+
+			$this->assertSame( 0, $result['data']['searchOrders']['total'] ?? null );
+		}
+		finally
+		{
+			\Aimeos\MShop::create( \TestHelper::context(), 'order' )->delete( $order->getId() );
+		}
+	}
+
+
 	public function testSaveOrder()
 	{
 		$stub = $this->getMockBuilder( '\\Aimeos\\MShop\\Order\\Manager\\Standard' )
@@ -96,5 +126,23 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 		$response = \Aimeos\Admin\Graphql::execute( $this->context, $request );
 
 		$this->assertStringContainsString( '"channel":"unittest"', (string) $response->getBody() );
+	}
+
+
+	/**
+	 * Uses a child site of "unittest" which inherits the items of its parent site like in marketplaces
+	 */
+	private function setChildLocale() : void
+	{
+		$locale = $this->context->locale();
+		$siteid = $locale->getSiteId() . '99.';
+		$sites = [
+			\Aimeos\MShop\Locale\Manager\Base::SITE_ONE => $siteid,
+			\Aimeos\MShop\Locale\Manager\Base::SITE_PATH => [$locale->getSiteId(), $siteid],
+			\Aimeos\MShop\Locale\Manager\Base::SITE_SUBTREE => $siteid,
+		];
+
+		$values = ['locale.siteid' => $siteid] + $locale->toArray( true );
+		$this->context->setLocale( new \Aimeos\MShop\Locale\Item\Standard( $values, $locale->getSiteItem(), $sites ) );
 	}
 }

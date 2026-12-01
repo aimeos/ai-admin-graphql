@@ -21,6 +21,9 @@ abstract class Base
 {
 	use UpdateTrait;
 
+	/** Domains whose items are limited to the ones related to the current site tree */
+	private const SITE_DOMAINS = ['order', 'subscription'];
+
 	private \Aimeos\MShop\ContextIface $context;
 	private Registry $registry;
 
@@ -93,13 +96,29 @@ abstract class Base
 			$manager = \Aimeos\MShop::create( $this->context(), $domain );
 
 			// @phpstan-ignore argument.type
-			$filter = $manager->filter()->order( $args['sort'] )->slice( 0, (int) $args['limit'] );
+			$filter = $this->criteria( $manager, $domain )->order( $args['sort'] )->slice( 0, (int) $args['limit'] );
 			// @phpstan-ignore argument.type
 			$filter->add( $filter->parse( json_decode( (string) $args['filter'], true ) ) );
 
 			// @phpstan-ignore argument.type, argument.type, argument.type
 			return $manager->aggregate( $filter, $args['key'], $args['value'], $args['type'] )->all();
 		};
+	}
+
+
+	/**
+	 * Returns the filter for retrieving the items of the manager
+	 *
+	 * Orders and subscriptions are inherited from parent sites, e.g. in marketplaces,
+	 * so they are limited to the ones containing products of the current site tree.
+	 *
+	 * @param \Aimeos\MShop\Common\Manager\Iface $manager Manager the filter is used for
+	 * @param string $domain Domain path of the manager
+	 * @return \Aimeos\Base\Criteria\Iface Filter object
+	 */
+	protected function criteria( \Aimeos\MShop\Common\Manager\Iface $manager, string $domain ) : \Aimeos\Base\Criteria\Iface
+	{
+		return $manager->filter( false, in_array( $domain, self::SITE_DOMAINS ) );
 	}
 
 
@@ -155,9 +174,38 @@ abstract class Base
 		return function( $root, $args, $context ) use ( $domain ) {
 
 			$this->access( $domain, 'get' );
+			$manager = \Aimeos\MShop::create( $this->context(), $domain );
 			// @phpstan-ignore argument.type
-			return $this->filter( \Aimeos\MShop::create( $this->context(), $domain )->get( (string) $args['id'], (array) $args['include'] ) );
+			return $this->filter( $this->item( $manager, $domain, (string) $args['id'], (array) $args['include'] ) );
 		};
+	}
+
+
+	/**
+	 * Returns the item for the given ID if it's within the items returned by criteria()
+	 *
+	 * @param \Aimeos\MShop\Common\Manager\Iface $manager Manager responsible for the item
+	 * @param string $domain Domain path of the manager
+	 * @param string $id Unique item ID
+	 * @param array $ref List of domains whose items should be fetched too
+	 * @return \Aimeos\MShop\Common\Item\Iface Item object
+	 * @throws \Aimeos\MShop\Exception If no item with the given ID is found
+	 */
+	protected function item( \Aimeos\MShop\Common\Manager\Iface $manager, string $domain, string $id, array $ref = [] ) : \Aimeos\MShop\Common\Item\Iface
+	{
+		if( !in_array( $domain, self::SITE_DOMAINS ) ) {
+			return $manager->get( $id, $ref );
+		}
+
+		$key = str_replace( '/', '.', $domain ) . '.id';
+		$filter = $this->criteria( $manager, $domain )->add( $key, '==', $id )->slice( 0, 1 );
+
+		if( $item = $manager->search( $filter, $ref )->first() ) {
+			return $item;
+		}
+
+		$msg = $this->context()->translate( 'mshop', 'Item with ID "%2$s" in "%1$s" not found' );
+		throw new \Aimeos\MShop\Exception( sprintf( $msg, $key, $id ), 404 );
 	}
 
 
@@ -233,7 +281,7 @@ abstract class Base
 			$manager = \Aimeos\MShop::create( $this->context(), $domain );
 
 			// @phpstan-ignore argument.type
-			$filter = $manager->filter()->order( $args['sort'] )->slice( (int) $args['offset'], (int) $args['limit'] );
+			$filter = $this->criteria( $manager, $domain )->order( $args['sort'] )->slice( (int) $args['offset'], (int) $args['limit'] );
 			// @phpstan-ignore argument.type
 			$filter->add( $filter->parse( json_decode( (string) $args['filter'], true ) ) );
 
@@ -269,8 +317,8 @@ abstract class Base
 			$key = str_replace( '/', '.', $domain ) . '.id';
 
 			if( !empty( $entry[$key] ) ) {
-				// @phpstan-ignore argument.type, argument.type
-				$item = $manager->get( (string) $entry[$key], array_unique( $ref ) );
+				// @phpstan-ignore argument.type
+				$item = $this->item( $manager, $domain, (string) $entry[$key], array_unique( $ref ) );
 			} else {
 				$item = $manager->create();
 			}
@@ -299,7 +347,7 @@ abstract class Base
 			$key = str_replace( '/', '.', $domain ) . '.id';
 
 			$ids = array_filter( array_column( $entries, $key ) );
-			$filter = $manager->filter()->add( $key, '==', $ids )->slice( 0, count( $entries ) );
+			$filter = $this->criteria( $manager, $domain )->add( $key, '==', $ids )->slice( 0, count( $entries ) );
 
 			$ref = [];
 			foreach( $entries as $entry ) {
