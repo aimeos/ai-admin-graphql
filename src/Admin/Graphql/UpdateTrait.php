@@ -158,7 +158,7 @@ trait UpdateTrait
 				}
 
 				// @phpstan-ignore argument.type, argument.type
-				$item->addListItem( $domain, $listItem->fromArray( $subentry, true ), $refItem );
+				$item->addListItem( $domain, $listItem->fromArray( $subentry ), $refItem );
 				unset( $listItems[$listItem->getId()] );
 			}
 
