@@ -147,7 +147,7 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 
 		$this->assertStringContainsString( '"code":"test-graphql"', $body );
 		$this->assertStringContainsString( '"code":"test-group"', $body );
-		$this->assertStringContainsString( '"id":"123"', $body );
+		$this->assertStringNotContainsString( '"id":"123"', $body );
 		$this->assertStringContainsString( '"id":"' . $groupId . '"', $body );
 	}
 }

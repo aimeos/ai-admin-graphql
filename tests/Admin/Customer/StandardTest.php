@@ -150,6 +150,32 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testSaveCustomerEditorListRepoint()
+	{
+		$textManager = \Aimeos\MShop::create( $this->context, 'text' );
+		$textId = $textManager->search( $textManager->filter()->slice( 0, 1 ) )->firstKey();
+
+		$user = $this->customer( 'graphql-editor' );
+		$victim = $this->customer( 'graphql-victim' );
+		$victim->addListItem( 'text', $this->manager->createListItem()->setRefId( $textId )->setType( 'default' ) );
+		$this->manager->save( $victim );
+
+		$listId = $this->manager->get( $victim->getId(), ['text'] )->getListItems( 'text' )->firstKey();
+		$this->editor( $user );
+
+		// The list ID of another item must not re-point the written row to that item
+		$this->save( 'id: "' . $user->getId() . '", lists: {text: [{'
+			. 'id: "' . $listId . '", refid: "' . $textId . '", type: "default"'
+			. '}]}' );
+
+		$listItems = $this->manager->get( $user->getId(), ['text'] )->getListItems( 'text' );
+
+		$this->assertEquals( [$listId], $this->manager->get( $victim->getId(), ['text'] )->getListItems( 'text' )->keys()->all() );
+		$this->assertEquals( 1, count( $listItems ) );
+		$this->assertNotEquals( $listId, $listItems->firstKey() );
+	}
+
+
 	public function testSearchCustomersPassword()
 	{
 		$body = json_encode( ['query' => 'query { searchCustomers(filter: "{}") { items { id password } } }'] );
